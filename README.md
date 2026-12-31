@@ -1,6 +1,6 @@
 # BuildPark V6: live voice and talking NPCs
 
-Your V5 world, with a server that can go online. Built from V5's source; V5 itself is unchanged.
+Your BuildPark world, with a server that can go online. Built from V5's source; V5 itself is unchanged.
 
 ## Run it
 
