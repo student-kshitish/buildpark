@@ -124,6 +124,16 @@ async def hear(audio: bytes, mime: str) -> str:
     raise RuntimeError("speech recognition unavailable")
 
 
+_greetings: dict[tuple[str, str], bytes] = {}       # the NPCs' fixed opening lines, so repeats do not use up the voice limit
+
+
+async def greet(line: str, voice: str) -> bytes | None:
+    clip = await say(line, voice)
+    if clip:
+        _greetings[voice, line] = clip
+    return clip
+
+
 async def say(sentence: str, voice: str) -> bytes | None:
     """WAV or MP3 bytes, or None when the browser should speak instead."""
     if re.search(r"[^\x00-\u024F\u2000-\u20CF]", sentence):     # the server voice speaks Latin-script text only
@@ -131,6 +141,8 @@ async def say(sentence: str, voice: str) -> bytes | None:
     base, headers, _ = _provider("TTS")
     if len(sentence) > int(_env("TTS_MAX_CHARS") or 200):
         return None
+    if (voice, sentence) in _greetings:
+        return _greetings[voice, sentence]
     for model in _models("TTS"):
         body = {"model": model, "voice": _env("TTS_VOICE") or voice, "input": sentence, "response_format": _env("TTS_FORMAT") or "wav"}
         try:

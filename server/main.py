@@ -150,7 +150,9 @@ async def sync(req: Request):
         raise Refused("That request was not accepted.")
     except ValueError as e:
         raise e if isinstance(e, Refused) else Refused("That request was not accepted.")
-    if a.get("op") != "dm":
+    if str(a.get("op")).startswith("crew-"):
+        live.state_changed(rooms.crew_of(a["idx"]))       # a team's room is nobody else's business
+    elif a.get("op") != "dm":
         live.state_changed()
     return rooms.snapshot(who)
 
@@ -292,7 +294,7 @@ async def hello_npc(i: str, req: Request):
     c = npc_here(who, i)
     store.limit(("hello", who), 30, 60)
     if not _hello.get(i) and speech.ready("TTS"):
-        clip = await speech.say(c.opener, c.voice)
+        clip = await speech.greet(c.opener, c.voice)
         _hello[i] = base64.b64encode(clip).decode() if clip else None
     return {"text": c.opener, "audio": _hello.get(i)}
 

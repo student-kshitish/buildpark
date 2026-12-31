@@ -1936,7 +1936,7 @@ function updatePeers(dt) {
   if (status)
     status.textContent =
       (onServer ? (alive ? "Online" : "Connecting") : web ? "Web preview" : "Local") +
-      (web ? "" : " · " + (n + 1) + " here");
+      (web ? "" : " · " + (n + 1) + " here · " + liveIn("*") + " in the park");
   drawNPCs();
   return redraw;
 }
@@ -1947,6 +1947,7 @@ const roomState = {
   events: [],
   news: [],
   edges: {},
+  crews: {},
 };
 function discussions() {
   let topics = onServer ? roomState.topics : d.topics || [];
@@ -2038,8 +2039,9 @@ let messages = {},
   notice = null;
 function applyState(packet) {
   if (packet.version > roomState.version) {
-    for (let k of ["version", "posts", "topics", "events", "news", "edges"])
+    for (let k of ["version", "posts", "topics", "events", "news", "edges", "crews"])
       roomState[k] = packet[k];
+    drawCrew();
     if ([3, 6].includes(zone) && standKey !== standHash() && hero)
       refreshStands();
   }
@@ -2275,6 +2277,11 @@ async function receive({ actor: id, name, kind, data }) {
   }
   if (kind === "topic")
     return notify("topic" + Number(data), "New answer · " + name);
+  if (kind === "crew") {
+    let i = Number(data);
+    if ($("#crewsay")?.dataset.id === String(i)) return;
+    return notify("crew" + i, "Team room · " + (roomState.posts[i]?.title || name));
+  }
   if (kind === "project")
     return notify("shared" + Number(data), "Project update · " + name);
   if (kind === "contact")
@@ -2785,6 +2792,7 @@ function sharedProject(i) {
           : "") +
         btn("shared" + i, "Refresh activity"),
     ) +
+      (roomState.crews[i] ? btn("crew" + i, "Open team room · chat & GitHub", "primary") : "") +
       (mine
         ? "<h3>Team requests</h3>" +
           (team
@@ -2841,6 +2849,68 @@ function sharedProject(i) {
         .join("") +
       btn("Club", "All projects"),
   );
+}
+// ---------------------------------------------------------------- team rooms
+// Opens when a builder accepts someone. Only the team can read it; NPCs never see it.
+const gh = (u) => "https://github.com/" + encodeURIComponent(u),
+  out = (href, label, cls = "") => '<a class="linkbtn ' + cls + '" href="' + esc(href) + '" target=_blank rel="noopener noreferrer">' + label + " ↗</a>";
+function crewRoom(i) {
+  let p = roomState.posts[i],
+    c = roomState.crews[i];
+  if (!p || !c) return sharedProject(i);
+  panel(
+    esc(p.title) + " · Team room",
+    "<h3>Team chat</h3><div id=crewchat class=crewchat></div>" +
+      "<form id=crewsay data-id=" + i + ">" + input("text", "Message your team") + submit("Send") +
+      "</form><small>Only this team can read the chat. It is saved in the park. NPCs never see it.</small><div id=crewtop data-id=" + i + "></div>" +
+      btn("shared" + i, "Project page"),
+  );
+  drawCrew(true);
+}
+function drawCrew(first) {
+  let i = $("#crewtop")?.dataset.id,
+    p = roomState.posts[i],
+    c = roomState.crews[i];
+  if (!p || !c) return;
+  let mine = p.by === myself,
+    team = [[p.by, p.name], ...Object.entries(p.team).filter(([, t]) => t.status === "accepted").map(([id, t]) => [id, t.name])],
+    key = JSON.stringify([c.repo, c.github, team]),
+    slug = p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "project";
+  // Redraw the top only when it changed, so nobody loses what they are typing.
+  if (first === true || $("#crewtop").dataset.key !== key) {
+    $("#crewtop").dataset.key = key;
+    $("#crewtop").innerHTML =
+      card(
+        "<h3>GitHub</h3>" +
+          (c.repo
+            ? "<p>" + esc(c.repo.replace("https://github.com/", "")) + "</p><div class=crewlinks>" + out(c.repo, "Open repo", "primary") +
+              out(c.repo + "/issues", "Issues") + out(c.repo + "/issues/new", "New issue") + out(c.repo + "/pulls", "Pull requests") +
+              out(c.repo.replace("https://github.com/", "https://github.dev/"), "Edit code in browser") + "</div>"
+            : "<p>" + (mine ? "Create a repository for this project, then paste its link here." : "The builder has not shared a repository yet.") + "</p>" +
+              (mine ? out("https://github.com/new?name=" + slug, "Create a repository") : "")) +
+          (mine
+            ? "<form id=crewrepo data-id=" + i + ">" + input("repo", "Repository link", c.repo || "", "url", "placeholder=https://github.com/you/" + slug) + submit(c.repo ? "Change link" : "Share with the team") + "</form>" +
+              (c.repo ? "<p>Give each teammate access on GitHub using the usernames below.</p>" + out(c.repo + "/settings/access", "Invite on GitHub") : "")
+            : ""),
+      ) +
+      card(
+        "<h3>Team</h3>" +
+          team
+            .map(([id, n]) => "<div class=between><span><b>" + esc(n) + (id === p.by ? " · Builder" : "") + "</b><small>" +
+              (c.github[id] ? '<a href="' + gh(c.github[id]) + '" target=_blank rel="noopener noreferrer">@' + esc(c.github[id]) + "</a>" : "No GitHub username yet") +
+              "</small></span>" + (id === myself ? "<small>You</small>" : btn("peer-" + id, "Profile")) + "</div>")
+            .join("") +
+          (c.github[myself] ? "" : "<form id=crewgithub data-id=" + i + ">" + input("github", "Your GitHub username") + submit("Add") + "</form>"),
+      );
+  }
+  let chat = $("#crewchat"),
+    atEnd = first === true || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+  chat.innerHTML =
+    c.chat
+      .map((m) => '<div class="card ' + (m.by === myself ? "soft" : "") + '"><b>' + esc(m.by === myself ? "You" : m.name) + "</b> <small>" +
+        new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</small><p>" + esc(m.text) + "</p></div>")
+      .join("") || "<p>Say hello and agree on the first task.</p>";
+  if (atEnd) chat.scrollTop = chat.scrollHeight;
 }
 function eventBoard() {
   panel(
@@ -3188,7 +3258,7 @@ function parkMap() {
         (i + 1) +
         "</b><div><b>" +
         name +
-        "</b><small>" +
+        "</b> " + (/^room\d/.test(action) ? live(action.slice(4)) : "") + "<small>" +
         kind +
         (inside ? " · " + Math.round(dist(xy(), [x, z])) + " m away" : "") +
         "</small></div></div><div class=row>" +
@@ -3216,9 +3286,14 @@ function parkMap() {
           '" cy="' +
           xy()[1] +
           '" r="1.9" fill="#fb6c2a" stroke="white" stroke-width=".55" pointer-events="none"/>'
-        : "");
+        : "") + (inside ? '<g id=chartpeople pointer-events="none"></g>' : "");
   };
   show("");
+  let follow = setInterval(() => {
+    let g = $("#chartpeople");
+    if (!$("#chart")) return clearInterval(follow);
+    if (g) g.innerHTML = online_().filter((v) => v.zone === "1").map((v) => '<circle cx="' + v.x + '" cy="' + v.z + '" r="1.5" fill="#5d41e0" stroke="#fff" stroke-width=".4"/>').join("");
+  }, 500);
   $("#placeSearch").oninput = (e) => show(e.target.value);
 }
 function trailTo(start, end) {
@@ -3945,6 +4020,43 @@ function readDistrict() {
   spawn = a?.point || [0, 0];
   angle = -Math.PI / 2 - (a?.angle || 0) + 0.08;
 }
+// ---------------------------------------------------------------- who is where
+const online_ = () => [...remote.values()].filter((v) => Date.now() - v.seen < 12000 && !v.sample),
+  liveIn = (z) => online_().filter((v) => z === "*" || v.zone === z).length + (z === "*" || room() === z ? 1 : 0),
+  liveText = (n) => (n ? "● " + n + " live" : "○ No one now"),
+  live = (z) => '<em class=live data-live="' + z + '">' + liveText(liveIn(z)) + "</em>";
+setInterval(() => {
+  for (let e of document.querySelectorAll("[data-live]")) {
+    let n = liveIn(e.dataset.live),
+      s = e.dataset.short !== undefined ? String(n) : liveText(n);
+    if (e.textContent !== s) e.textContent = s;
+    e.classList.toggle("on", n > 0);
+  }
+}, 700);
+// Bengaluru at true positions. The four open districts are walkable; the rest are here so the map reads like the city.
+const localities = [["Majestic", 12.9767, 77.5713], ["MG Road", 12.9756, 77.6068], ["Indiranagar", 12.9784, 77.6408], ["Jayanagar", 12.9308, 77.5838], ["BTM Layout", 12.9166, 77.6101], ["Bellandur", 12.9304, 77.6784], ["Marathahalli", 12.9569, 77.7011]],
+  landmarks = [
+    ["Nexus Koramangala", "Jyoti Nivas Women's College", "St. John's Medical College", "Madiwala Market"],
+    ["HSR BBMP Ground", "HSR Club", "Decathlon Sports - HSR Connect", "Somasundarapalya Lake Park"],
+    ["Sheelavanthana Kere Park", "Whitefield Granthalaya", "Four Points by Sheraton", "Willow Sports Cricket academy"],
+    ["M Chinnaswamy Stadium", "UB City", "State Central Library", "Dr. B. R. Ambedkar Station, Vidhana Soudha", "Mahatma Gandhi Road"],
+  ];
+function cityMap() {
+  let at = (la, lo) => [((lo - 77.555) / 0.215) * 100, ((12.995 - la) / 0.1) * 48],
+    dots = localities.map(([n, la, lo]) => { let [x, y] = at(la, lo); return '<circle cx="' + x + '" cy="' + y + '" r=".7" fill="#93a69b"/><text x="' + (n === "MG Road" ? x + 1.4 : x) + '" y="' + (n === "MG Road" ? y + 0.9 : y + 3.2) + '" font-size="2.4" fill="#5d7067" text-anchor="' + (n === "MG Road" ? "start" : "middle") + '">' + n + "</text>"; }).join(""),
+    open = cities.map((n, j) => {
+      let [x, y] = at(...centers[j]), z = "street" + j;
+      return '<g data-a="city' + j + '" style="cursor:pointer"><circle cx="' + x + '" cy="' + y + '" r="3.1" fill="' + (room() === z ? "#fb6c2a" : "#193e34") + '" stroke="#fff" stroke-width=".5"/><text x="' + x + '" y="' + (y + 1.1) + '" font-size="3.1" font-weight="700" fill="#fff" text-anchor="middle" data-live="' + z + '" data-short>' + liveIn(z) + '</text><text x="' + x + '" y="' + (y - 4.1) + '" font-size="3" font-weight="700" fill="#17372e" text-anchor="middle">' + n + "</text></g>";
+    }).join("");
+  return '<div class=parkchart><svg viewBox="0 0 100 48" role=img aria-label="Map of Bengaluru with the number of people live in each district">' + dots + open + "</svg></div><small>Bengaluru, north up. Dark circles are open districts and show how many people are live there. Tap one to go.</small>";
+}
+function visitLandmark(j, k) {
+  if (zone || d.city !== j) go("city" + j);
+  let o = places.find((o) => o.name === landmarks[j][k]);
+  if (!o) return toast("That place is not on this map yet.");
+  jump(o.point);
+  toast("Near " + o.name);
+}
 function drawMap(ctx, p, w, small = false) {
   let size = ctx.canvas.width;
   ctx.setTransform(
@@ -4477,7 +4589,7 @@ function mapUI() {
       places.length +
       " mapped places · " +
       ways.length +
-      ' street names</p><canvas id=atlas width=750 height=750 style="height:auto;border-radius:15px;cursor:crosshair"></canvas><small>North up · 640 m wide · Tap to jump to a mapped road. Green dots are places. Blue-grey areas need more data.</small>' +
+      ' street names · ' + live(room()) + '</p><canvas id=atlas width=750 height=750 style="height:auto;border-radius:15px;cursor:crosshair"></canvas><small>North up · 640 m wide · Tap to jump to a mapped road. Green dots are places and purple dots are people here now. Blue-grey areas need more data.</small>' +
       btn("home", "Return to the meetup") +
       btn(
         "extend",
@@ -4491,7 +4603,13 @@ function mapUI() {
       '<small>Optional downloads from OpenFreeMap as you walk near the edge. The provider receives requested tile coordinates and your network address.</small><input id=find placeholder="Search streets, shops or cafés" aria-label="Search mapped places"><div id=list></div>',
   );
   let atlas = $("#atlas");
-  drawMap(atlas.getContext("2d"), p, 640, true);
+  let paint = () => {
+    if (!atlas.isConnected) return clearInterval(paint.timer);
+    drawMap(atlas.getContext("2d"), p, 640, true);
+    labelMap(atlas.getContext("2d"), p, 640);
+  };
+  paint();
+  paint.timer = setInterval(paint, 1000);
   atlas.onclick = (e) => {
     let r = atlas.getBoundingClientRect(),
       q = [
@@ -4534,6 +4652,45 @@ function mapUI() {
   $("#find").oninput = show;
   show();
 }
+// Real place and street names on the large map. The best known kinds of place go first; labels never overlap.
+const kinds = { stadium: 9, subway: 9, station: 9, mall: 8, university: 7, college: 6, museum: 7, park: 6, garden: 6, marketplace: 6, library: 5, cinema: 5, theatre: 4, hotel: 3, cafe: 3, restaurant: 2 };
+function labelMap(ctx, p, w) {
+  let k = ctx.canvas.width / w,
+    taken = [],
+    put = (s, [x, z], size, color) => {
+      ctx.font = "600 " + size + "px Inter, Arial, sans-serif";
+      let half = ctx.measureText(s).width / 2 + 0.8,
+        box = [x - half, z - size, x + half, z + size * 0.5];
+      if (Math.abs(x - p[0]) + half > w / 2 || Math.abs(z - p[1]) > w / 2 - size * 2 || taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+      taken.push(box);
+      ctx.lineWidth = size * 0.3;
+      ctx.strokeStyle = "#fffdf4";
+      ctx.strokeText(s, x, z);
+      ctx.fillStyle = color;
+      ctx.fillText(s, x, z);
+    };
+  ctx.textAlign = "center";
+  ctx.setTransform(k, 0, 0, k, ctx.canvas.width / 2 - p[0] * k, ctx.canvas.width / 2 - p[1] * k);
+  for (let o of places.filter((o) => dist(o.point, p) < w * 0.7).sort((a, b) => (kinds[b.type] || 1) - (kinds[a.type] || 1) || a.name.length - b.name.length).slice(0, 45))
+    if (o.name.length < 34) put(o.name, [o.point[0], o.point[1] - w * 0.014], kinds[o.type] > 4 ? 13 : 10.5, "#17503f");
+  let seen = new Set();
+  for (let a of streets) {
+    let m = a.l[a.l.length >> 1];
+    if (seen.has(a.c) || !m || dist(m, p) > w * 0.5) continue;
+    seen.add(a.c);
+    put(a.c, m, 10, "#59636b");
+  }
+  for (let v of online_())
+    if (v.zone === room()) {
+      ctx.beginPath();
+      ctx.arc(v.x, v.z, w * 0.014, 0, 7);
+      ctx.fillStyle = "#5d41e0";
+      ctx.fill();
+      ctx.lineWidth = w * 0.004;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+    }
+}
 function redraw() {
   if (zone) return miniWorld();
   let p = xy(),
@@ -4544,6 +4701,14 @@ function redraw() {
   }
   if (!mini) return;
   drawMap(mini.getContext("2d"), p, 195, true);
+  for (let v of online_())
+    if (v.zone === room()) {
+      let g = mini.getContext("2d");
+      g.beginPath();
+      g.arc(v.x, v.z, 5, 0, 7);
+      g.fillStyle = "#5d41e0";
+      g.fill();
+    }
   streetInfo.textContent = r && r.m < 65 ? r.a.c : names[d.city];
 }
 function build(p) {
@@ -5261,6 +5426,8 @@ function go(a) {
   if (a === "Voice") return voicePanel();
   if (a.startsWith("voice") || a.startsWith("hush-") || a.startsWith("block-") || a.startsWith("unblock-") || a.startsWith("stage") || a === "pickup" || a === "hangup")
     return voiceDo(a);
+  if (a.startsWith("crew")) return crewRoom(i);
+  if (a.startsWith("mark-")) return visitLandmark(...a.split("-").slice(1).map(Number));
   if (a.startsWith("shared")) return sharedProject(i);
   if (a.startsWith("apply")) {
     if (need(a)) return;
@@ -5274,7 +5441,7 @@ function go(a) {
         to: a.split("-")[1],
         status: a.startsWith("approve") ? "accepted" : "declined",
       },
-      () => sharedProject(i),
+      () => (a.startsWith("approve") ? crewRoom(i) : sharedProject(i)),
     );
   if (a === "host") {
     if (need(a)) return;
@@ -5446,8 +5613,9 @@ function go(a) {
   if (a === "Travel")
     return panel(
       "Travel",
-      "<p>Founder Square is the social hub. Take a break on a mapped Bengaluru street, then return here to meet your team.</p>" +
-        btn("dest0", "Founder Square", "primary") +
+      "<p>Founder Square is the social hub. Take a break on a mapped Bengaluru street, then return here to meet your team.</p><p><b>In all of BuildPark: " + live("*") + "</b></p>" +
+        cityMap() +
+        btn("dest0", "<span>Founder Square<small>Meeting place, made for BuildPark</small></span>" + live("1"), "primary between") +
         btn("Places", "Offices, venues & courts") +
         btn("Tour", "Take the park tour") +
         cities
@@ -5459,9 +5627,10 @@ function go(a) {
                 "<small>" +
                 names[j] +
                 "</small></span>" +
-                clock(j),
-              j === d.city ? "between primary" : "between",
-            ),
+                live("street" + j),
+              !zone && j === d.city ? "between primary" : "between",
+            ) +
+            "<div class=landmarks>" + landmarks[j].map((m, k) => btn("mark-" + j + "-" + k, esc(m.split(" - ")[0].split(",")[0]))).join("") + "</div>",
           )
           .join("") +
         btn("lightView", d.day ? "Use local daylight" : "Use daytime preview"),
@@ -5665,6 +5834,7 @@ function go(a) {
         btn("Events", "Hackathon wall →") +
         btn("Match", "Find a teammate") +
         btn("walk0", "Walk to the club") +
+        Object.keys(roomState.crews).map((j) => btn("crew" + j, "Team room · " + esc(roomState.posts[j]?.title || "Project"), "primary")).join("") +
         roomState.posts.map(showPost).join("") +
         "<h3>Examples & local stands</h3>" +
         projects()
@@ -5896,6 +6066,16 @@ document.addEventListener("submit", async (e) => {
       f.reset();
       redrawThread(to);
       f.elements.msg.focus();
+    });
+  }
+  if (["crewsay", "crewrepo", "crewgithub"].includes(f.id)) {
+    let k = f.id.slice(4);
+    return push("crew-" + k, { idx: Number(f.dataset.id), ...v }, () => {
+      if (k === "say") {
+        f.reset();
+        f.elements.text.focus();
+        $("#crewchat").scrollTop = 1e6;
+      } else toast("Saved for the team");
     });
   }
   if (f.id === "challenge") return push("event", v, () => go("Events"));

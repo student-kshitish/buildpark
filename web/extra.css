@@ -788,3 +788,19 @@ body.talking .bottom {
     padding: 11px;
   }
 }
+
+/* live counts, landmarks and team rooms */
+.live{font-style:normal;font-size:12px;font-weight:700;white-space:nowrap;opacity:.75}
+.live.on{opacity:1;color:#157347}
+.primary .live{color:inherit}
+.landmarks{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 12px}
+.landmarks button{width:auto;margin:0;padding:6px 10px;font-size:12px;min-height:32px}
+.crewchat{max-height:300px;overflow:auto}
+.crewchat p{overflow-wrap:anywhere}
+.crewlinks{display:flex;flex-wrap:wrap;gap:8px}
+.linkbtn{display:inline-block;padding:9px 13px;border-radius:12px;background:#e4ecdd;color:#17372e;font-weight:700;text-decoration:none}
+.linkbtn.primary{background:#c0fa6d}
+#crewtop .between{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}
+#crewtop .between button{width:auto}
+#crewtop .between small{display:block}
+#crewtop small a{display:inline;padding:0;margin:0;background:none;border:0;min-height:0;font-size:inherit}

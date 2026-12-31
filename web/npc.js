@@ -225,12 +225,15 @@ function browserVoice(t, text) {
   if (!window.speechSynthesis) return;
   return new Promise((done) => {
     const u = new SpeechSynthesisUtterance(text), lang = langOf(text), all = speechSynthesis.getVoices();
-    const fit = all.filter((v) => v.lang.replace("_", "-").startsWith(lang)), en = all.filter((v) => v.lang.startsWith(lang.slice(0, 2)));
-    const pool = fit.length > 1 ? fit : en;
+    // The neural voices in Edge and Chrome sound far better than the ones built into Windows, so use only the best kind present.
+    const rank = (v) => (/natural|neural|premium|enhanced|siri/i.test(v.name) ? 3 : /google|online/i.test(v.name) ? 2 : v.localService ? 0 : 1);
+    const same = all.filter((v) => v.lang.startsWith(lang.slice(0, 2)) && !/multilingual/i.test(v.name)), best = Math.max(0, ...same.map(rank));
+    const top = same.filter((v) => rank(v) === best), local = top.filter((v) => v.lang.replace("_", "-") === lang);
+    const pool = local.length > 1 ? local : top;
     if (pool.length) u.voice = pool[[...t.npc.id].reduce((a, c) => a + c.charCodeAt(0), 0) % pool.length];
     u.lang = u.voice?.lang || lang;
-    u.pitch = t.npc.pitch || 1;
-    u.rate = t.npc.rate || 1;
+    u.pitch = best > 1 ? 1 : t.npc.pitch || 1;                     // shifting a neural voice makes it sound like a machine
+    u.rate = best > 1 ? Math.min(1.08, Math.max(0.95, t.npc.rate || 1)) : t.npc.rate || 1;
     u.volume = Math.max(0.05, loudness(hooks.metres(t.npc)));
     const guard = setTimeout(finish, 2500 + text.length * 110);     // some browsers never report the end
     function finish() { clearTimeout(guard); t.cut = null; done(); }
@@ -249,3 +252,5 @@ function hush(t) {
   t.cut = null;
   cut?.();
 }
+
+if (window.speechSynthesis) speechSynthesis.getVoices();             // asks the browser to load its list before the first talk

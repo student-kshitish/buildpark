@@ -58,8 +58,8 @@ def mail(to: str, actor: str, kind: str, data) -> None:
         _mail.setdefault(to, deque(maxlen=80)).append(note)      # kept in memory until they return
 
 
-def state_changed() -> None:
-    for who in people:
+def state_changed(only: list[str] | None = None) -> None:
+    for who in people if only is None else [i for i in only if i in people]:
         send(who, {"t": "state", **rooms.snapshot(who)})
 
 

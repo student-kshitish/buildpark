@@ -1,6 +1,7 @@
 """Shared park data: projects, reviews, team requests, discussions, hackathons, connections and messages."""
 import base64
 import hashlib
+import json
 import re
 import time
 from datetime import date
@@ -11,6 +12,8 @@ from .store import Refused, check, db, text
 posts: list[dict] = store.load("post")
 topics: list[dict] = store.load("topic")
 events: list[dict] = store.load("event")
+# Team rooms: one per project, private to the builder and the people they accepted. Never part of the public record.
+crews: dict[int, dict] = {r["idx"]: json.loads(r["body"]) for r in db.execute("SELECT idx,body FROM doc WHERE kind='crew'")}
 edges: dict[tuple, str] = {(r["a"], r["b"]): r["state"] for r in db.execute("SELECT * FROM edge")}
 version = int(time.time() * 1000)       # grows across restarts, so open pages always accept newer data
 
@@ -19,8 +22,15 @@ def news() -> list[dict]:
     return [{"msg": e["text"], "time": int(e["created"] * 1000)} for e in store.public_events(24 * 7, 20)]
 
 
+def crew_of(i: int) -> list[str]:
+    """The builder first, then everyone they accepted."""
+    p = posts[i]
+    return [p["by"], *(who for who, t in p["team"].items() if t["status"] == "accepted")]
+
+
 def snapshot(me: str) -> dict:
-    return dict(version=version, posts=posts, topics=topics, events=events, news=news(),
+    mine = {str(i): crews.get(i) or {"repo": "", "github": {}, "chat": []} for i in range(len(posts)) if len(crew_of(i)) > 1 and me in crew_of(i)}
+    return dict(crews=mine, version=version, posts=posts, topics=topics, events=events, news=news(),
                 edges={b if a == me else a: s for (a, b), s in edges.items() if me in (a, b)})
 
 
@@ -115,7 +125,7 @@ def process(me: str, a: dict, mail) -> None:
             p["team"][to]["status"] = a["status"]
             if a["status"] == "accepted":                      # a declined request stays private
                 store.record("team", f"{p['team'][to]['name']} joined the team building {p['title']}", to)
-            mail(to, "project", i)
+            mail(to, "crew" if a["status"] == "accepted" else "project", i)
         else:
             check(me != owner and not store.blocked(me, owner), "You cannot do that on this project.")
             if op == "rate":
@@ -132,6 +142,28 @@ def process(me: str, a: dict, mail) -> None:
                 p["team"][me] = dict(name=name, status="pending")
             mail(owner, "project", i)
         store.keep("post", i, p)
+    elif op in ("crew-say", "crew-repo", "crew-github"):
+        i = index(a, posts)
+        members = crew_of(i)
+        check(me in members and len(members) > 1, "This room is for the project's team.")
+        c = crews.setdefault(i, {"repo": "", "github": {}, "chat": []})
+        if op == "crew-say":
+            line = dict(by=me, name=name, text=text(a, "text", 500), at=int(time.time() * 1000))
+            c["chat"] = [*c["chat"][-199:], line]
+            for to in members:
+                if to != me and not store.blocked(me, to):
+                    mail(to, "crew", i)
+        elif op == "crew-repo":
+            check(me == members[0], "Only the project's builder can set the repository.")
+            url = text(a, "repo", 140, False).rstrip("/").removesuffix(".git")
+            check(not url or re.fullmatch(r"https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", url),
+                  "Paste a repository link like https://github.com/name/project")
+            c["repo"] = url
+        else:
+            user = text(a, "github", 39).lstrip("@")
+            check(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", user), "That is not a GitHub username.")
+            c["github"][me] = user
+        store.keep("crew", i, c)
     else:
         raise Refused("Unknown request.")
     version += 1

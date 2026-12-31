@@ -341,3 +341,29 @@ def test_a_groq_key_alone_is_enough(monkeypatch):
     assert all(speech.ready(k) for k in ("LLM", "STT", "TTS"))
     monkeypatch.setenv("LLM_BASE_URL", "https://other.example/v1")
     assert not speech.ready("LLM")                       # another provider never gets Groq's model names
+
+
+def test_team_room_is_for_the_team_only():
+    a, b, c = "a" * 24, "b" * 24, "c" * 24
+    for i, n in ((a, "Asha"), (b, "Ben"), (c, "Cy")):
+        with store.db:
+            store.db.execute("INSERT OR REPLACE INTO person VALUES(?,?,?,1,0)", (i, "x", n))
+    sent = []
+    do = lambda who, op, **k: rooms.process(who, dict(op=op, **k), lambda *m: sent.append(m))
+    do(a, "publish", title="Crewed", ask="Useful?", desc="A test", link="", needs="Designer", photo="")
+    i = len(rooms.posts) - 1
+    do(b, "join", idx=i)
+    with pytest.raises(store.Refused):
+        do(b, "crew-say", idx=i, text="too early")
+    do(a, "decide", idx=i, to=b, status="accepted")
+    assert (b, "crew", i) in sent
+    do(b, "crew-say", idx=i, text="secret plan")
+    do(b, "crew-github", idx=i, github="@ben-dev")
+    do(a, "crew-repo", idx=i, repo="https://github.com/asha/crewed.git")
+    room = rooms.snapshot(b)["crews"][str(i)]
+    assert room["chat"][-1]["text"] == "secret plan" and room["repo"] == "https://github.com/asha/crewed" and room["github"][b] == "ben-dev"
+    assert str(i) not in rooms.snapshot(c)["crews"] and "secret plan" not in str(rooms.snapshot(c))
+    assert "secret plan" not in str(store.public_events(24, 500))
+    for who, op, k in ((c, "crew-say", {"text": "hi"}), (b, "crew-repo", {"repo": "https://github.com/x/y"}), (a, "crew-repo", {"repo": "https://evil.example/x"}), (a, "crew-repo", {"repo": "javascript:alert(1)"})):
+        with pytest.raises(store.Refused):
+            do(who, op, idx=i, **k)
