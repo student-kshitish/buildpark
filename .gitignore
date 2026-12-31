@@ -1,0 +1,31 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node (web/dist is committed on purpose: the Dockerfile serves it)
+node_modules/
+
+# The park's own data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Editors and systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Built copies nobody serves
+web/dist/BuildPark-solo.html
+web/dist/BuildPark-web-preview.html
