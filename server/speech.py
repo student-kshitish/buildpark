@@ -11,8 +11,19 @@ log = logging.getLogger("buildpark.speech")
 SENTENCE = re.compile(r"(.{12,}?[.!?।]+[\"')]?)(\s+|$)", re.S)
 
 
+# With only a Groq key set, as on a fresh host, these fill the rest. Any value you set yourself wins, even an empty one.
+GROQ = {
+    "LLM_BASE_URL": "https://api.groq.com/openai/v1",
+    "LLM_MODEL": "openai/gpt-oss-120b,openai/gpt-oss-20b",
+    "LLM_EXTRA": '{"reasoning_effort":"low"}',
+    "STT_MODEL": "whisper-large-v3-turbo,whisper-large-v3",
+    "TTS_MODEL": "canopylabs/orpheus-v1-english",
+}
+
+
 def _env(key: str) -> str:
-    return os.getenv(key, "").strip()
+    groq = os.getenv("LLM_API_KEY", "").strip().startswith("gsk_") and os.getenv("LLM_BASE_URL") in (None, GROQ["LLM_BASE_URL"])
+    return os.getenv(key, GROQ.get(key, "") if groq else "").strip()
 
 
 def _provider(kind: str) -> tuple[str, dict, str]:

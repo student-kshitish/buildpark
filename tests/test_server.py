@@ -332,3 +332,12 @@ def test_next_model_takes_over_when_one_is_used_up(monkeypatch):
 
     assert asyncio.run(ask()) == ["Hello from the second model."]
     assert speech._models("LLM") == ["second"]
+
+
+def test_a_groq_key_alone_is_enough(monkeypatch):
+    for k in speech.GROQ:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LLM_API_KEY", "gsk_example")
+    assert all(speech.ready(k) for k in ("LLM", "STT", "TTS"))
+    monkeypatch.setenv("LLM_BASE_URL", "https://other.example/v1")
+    assert not speech.ready("LLM")                       # another provider never gets Groq's model names

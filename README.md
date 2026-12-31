@@ -13,6 +13,8 @@ Browsers allow the microphone only on `localhost` or an `https` address.
 
 ## Put it online
 
+On Railway: New Project, GitHub repo, pick this one, add the variable `LLM_API_KEY` with your Groq key, attach a volume at `/data`, then Generate Domain.
+
 It is one container with one process and one database file: build the `Dockerfile` on any host that supports WebSockets, gives you
 https, and lets you attach a disk at `/data`. Run **one instance with one worker**. Set the values from `.env.example` in the host's
 settings. Without a disk, projects and profiles are lost on each restart.
